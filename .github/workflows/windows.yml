@@ -41,9 +41,9 @@ jobs:
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (!$install) { throw 'Visual C++ installation was not found.' }
-          $crt = Get-ChildItem (Join-Path $install 'VC/Redist/MSVC') -Directory |
-            Sort-Object { [version]$_.Name } -Descending |
-            ForEach-Object { Get-ChildItem (Join-Path $_.FullName 'x64') -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue } |
+          $crt = Get-ChildItem (Join-Path $install 'VC/Redist/MSVC') -Directory -Recurse -Filter 'Microsoft.VC*.CRT' |
+            Where-Object { $_.Parent.Name -eq 'x64' -and (Test-Path (Join-Path $_.FullName 'vcruntime140.dll')) } |
+            Sort-Object { (Get-Item (Join-Path $_.FullName 'vcruntime140.dll')).VersionInfo.FileVersionRaw } -Descending |
             Select-Object -First 1
           if (!$crt) { throw 'Visual C++ runtime files were not found.' }
           Copy-Item (Join-Path $crt.FullName '*.dll') $release
@@ -69,6 +69,20 @@ jobs:
           }
           & $compiler "/DAppVersion=$env:APP_VERSION" "/DAppBundle=$env:APP_BUNDLE" "/DAppDist=$env:APP_DIST" windows/installer/orchard-mesh.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install and check the packaged app
+        run: |
+          $installer = Join-Path $env:APP_DIST "Orchard-Mesh-$env:APP_VERSION-Windows-x64-Setup.exe"
+          $installDir = Join-Path $env:RUNNER_TEMP orchard-mesh-installed
+          $setup = Start-Process $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/DIR="' + $installDir + '"')) -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode)." }
+          $app = Start-Process (Join-Path $installDir 'orchard_mesh.exe') -WorkingDirectory $installDir -PassThru
+          try {
+            Start-Sleep -Seconds 5
+            $app.Refresh()
+            if ($app.HasExited) { throw "Installed app exited with code $($app.ExitCode)." }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
       - name: Upload Windows packages
         uses: actions/upload-artifact@v4
         with:
