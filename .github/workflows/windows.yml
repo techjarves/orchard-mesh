@@ -28,7 +28,7 @@ jobs:
           flutter config --enable-windows-desktop --no-analytics
           flutter pub get
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          flutter build windows --release --target-platform windows-x64
+          flutter build windows --release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Bundle and launch-check the app
         run: |
